@@ -1,0 +1,241 @@
+# ============================================================
+# Рассчитано на JetBrains HTTP Client GoLand:
+# после ответа выполняется блок > {% ... %} и сохраняет значения в client.global.
+# Дальше они подставляются как {{имя_переменной}}.
+# ============================================================
+
+@baseUrl = http://localhost:8080
+@contentType = application/json
+
+@email = test@example.com
+@username = test_user
+@password = password123
+
+@email2 = test2@example.com
+@username2 = test_user2
+
+# ------------------------------------------------------------
+# Регистрация и вход
+# ------------------------------------------------------------
+
+### Регистрация
+POST {{baseUrl}}/register
+Content-Type: {{contentType}}
+
+{
+  "email": "{{email}}",
+  "username": "{{username}}",
+  "password": "{{password}}"
+}
+
+### Вход (сохраняет JWT в auth_token)
+POST {{baseUrl}}/login
+Content-Type: {{contentType}}
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+> {% client.global.set("auth_token", response.body.token); %}
+
+# ------------------------------------------------------------
+# Счета
+# ------------------------------------------------------------
+
+### Создать счёт «основной» (id → acc_main_id)
+POST {{baseUrl}}/accounts
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "name": "main"
+}
+
+> {% client.global.set("acc_main_id", response.body.id); %}
+
+### Создать счёт «накопительный» (id → acc_extra_id)
+POST {{baseUrl}}/accounts
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "name": "savings"
+}
+
+> {% client.global.set("acc_extra_id", response.body.id); %}
+
+### Пополнение
+POST {{baseUrl}}/accounts/{{acc_main_id}}/deposit
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "amount": 10000
+}
+
+### Списание
+POST {{baseUrl}}/accounts/{{acc_main_id}}/withdraw
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "amount": 500
+}
+
+### Перевод между своими счетами
+POST {{baseUrl}}/transfer
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "from_account_id": {{acc_main_id}},
+  "to_account_id": {{acc_extra_id}},
+  "amount": 200
+}
+
+# ------------------------------------------------------------
+# Карты
+# ------------------------------------------------------------
+
+### Выпустить карту (id → card_id)
+POST {{baseUrl}}/cards
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "account_id": {{acc_main_id}},
+  "expiry": "12/30",
+  "cvv": "123"
+}
+
+> {% client.global.set("card_id", response.body.id); %}
+
+### Список карт
+GET {{baseUrl}}/cards?account_id={{acc_main_id}}
+Authorization: Bearer {{auth_token}}
+
+### Оплата картой
+POST {{baseUrl}}/cards/pay
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "card_id": {{card_id}},
+  "cvv": "123",
+  "amount": 250,
+  "description": "test purchase"
+}
+
+# ------------------------------------------------------------
+# Кредит
+# ------------------------------------------------------------
+
+### Оформить кредит (id кредита → credit_id)
+POST {{baseUrl}}/credits
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "account_id": {{acc_main_id}},
+  "principal": 50000,
+  "months": 12
+}
+
+> {% client.global.set("credit_id", response.body.id); %}
+
+### График платежей
+GET {{baseUrl}}/credits/{{credit_id}}/schedule
+Authorization: Bearer {{auth_token}}
+
+# ------------------------------------------------------------
+# Аналитика и прогноз
+# ------------------------------------------------------------
+
+### Аналитика
+GET {{baseUrl}}/analytics?account_id={{acc_main_id}}
+Authorization: Bearer {{auth_token}}
+
+### Прогноз баланса на N дней
+GET {{baseUrl}}/accounts/{{acc_main_id}}/predict?days=300
+Authorization: Bearer {{auth_token}}
+
+# ============================================================
+# Опционально: второй пользователь и негативные сценарии
+# ============================================================
+
+### [опционально] Регистрация второго пользователя
+POST {{baseUrl}}/register
+Content-Type: {{contentType}}
+
+{
+  "email": "{{email2}}",
+  "username": "{{username2}}",
+  "password": "{{password}}"
+}
+
+### [опционально] Вход второго пользователя
+POST {{baseUrl}}/login
+Content-Type: {{contentType}}
+
+{
+  "email": "{{email2}}",
+  "password": "{{password}}"
+}
+
+> {% client.global.set("auth_token2", response.body.token); %}
+
+### [опционально] Счёт второго пользователя
+POST {{baseUrl}}/accounts
+Authorization: Bearer {{auth_token2}}
+Content-Type: {{contentType}}
+
+{
+  "name": "other user account"
+}
+
+> {% client.global.set("acc_other_id", response.body.id); %}
+
+### Негатив: пополнить чужой счёт
+POST {{baseUrl}}/accounts/{{acc_other_id}}/deposit
+Authorization: Bearer {{auth_token}}
+Content-Type: {{contentType}}
+
+{
+  "amount": 100
+}
+
+### Негатив: аналитика по чужому счёту
+GET {{baseUrl}}/analytics?account_id={{acc_other_id}}
+Authorization: Bearer {{auth_token}}
+
+### Негатив: слишком короткий username
+POST {{baseUrl}}/register
+Content-Type: {{contentType}}
+
+{
+  "email": "bad@example.com",
+  "username": "ab",
+  "password": "password123"
+}
+
+### Негатив: неверный пароль
+POST {{baseUrl}}/login
+Content-Type: {{contentType}}
+
+{
+  "email": "{{email}}",
+  "password": "wrong-password"
+}
+
+### Негатив: без токена
+POST {{baseUrl}}/accounts
+Content-Type: {{contentType}}
+
+{
+  "name": "no-auth"
+}
+
+### Негатив: неверный query days у прогноза
+GET {{baseUrl}}/accounts/{{acc_main_id}}/predict?days=abc
+Authorization: Bearer {{auth_token}}
